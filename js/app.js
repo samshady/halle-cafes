@@ -456,19 +456,27 @@ class HalleCafeApp {
       </a>
     ` : '';
 
+    const esc = (v) => String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+    const safeHttpUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? esc(u) : '');
+
     return `
-      <div id="cafe-card-${cafe.id}" class="cafe-card ${userData.visited ? 'is-visited' : ''}">
+      <div id="cafe-card-${esc(cafe.id)}" class="cafe-card ${userData.visited ? 'is-visited' : ''}">
         <div class="card-header">
           <div class="card-title-group">
             <div class="card-title-row">
-              ${indexNum ? `<span class="card-number-badge">#${indexNum}</span>` : ''}
-              <h3 class="card-name">${cafe.name}</h3>
+              ${indexNum ? `<span class="card-number-badge">#${esc(indexNum)}</span>` : ''}
+              <h3 class="card-name">${esc(cafe.name)}</h3>
             </div>
             <div class="card-meta">
-              <span class="status-badge ${status.statusClass}">${status.badgeText}</span>
+              <span class="status-badge ${esc(status.statusClass)}">${esc(status.badgeText)}</span>
               ${googleBadge}
-              ${distText ? `<span class="dist-badge">🚶 ${distText}</span>` : ''}
-              <span class="card-neighborhood">${cafe.neighborhood}</span>
+              ${distText ? `<span class="dist-badge">🚶 ${esc(distText)}</span>` : ''}
+              <span class="card-neighborhood">${esc(cafe.neighborhood)}</span>
             </div>
           </div>
           <button class="fav-toggle ${userData.favorite ? 'is-fav' : ''}" title="Toggle Favorite">
@@ -476,14 +484,14 @@ class HalleCafeApp {
           </button>
         </div>
 
-        <p class="card-address">📍 ${cafe.address || 'Halle (Saale)'}</p>
+        <p class="card-address">📍 ${esc(cafe.address || 'Halle (Saale)')}</p>
 
-        ${cafe.notes ? `<p class="card-notes">${cafe.notes}</p>` : ''}
+        ${cafe.notes ? `<p class="card-notes">${esc(cafe.notes)}</p>` : ''}
 
         <div class="card-tags">
           ${isSpecialty ? `<span class="tag-pill tag-specialty">★ Specialty Coffee</span>` : ''}
           ${isNearUni ? `<span class="tag-pill tag-uni">🎓 Near Uni</span>` : ''}
-          ${(cafe.tags || []).filter(t => t !== 'specialty_coffee' && t !== 'near_uni').slice(0, 3).map(t => `<span class="tag-pill">#${t.replace('_', ' ')}</span>`).join('')}
+          ${(cafe.tags || []).filter(t => t !== 'specialty_coffee' && t !== 'near_uni').slice(0, 3).map(t => `<span class="tag-pill">#${esc(String(t).replace('_', ' '))}</span>`).join('')}
         </div>
 
         <div class="card-actions">
@@ -516,27 +524,36 @@ class HalleCafeApp {
     const status = getCafeOpenStatus(cafe.opening_hours);
     const weeklySchedule = formatWeeklySchedule(cafe.opening_hours);
 
+    const esc = (v) => String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+    const safeUrl = (u, fallback) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? esc(u) : esc(fallback));
+
     // Populate modal elements
     document.getElementById('detail-name').textContent = cafe.name;
     document.getElementById('detail-address').textContent = cafe.address || cafe.neighborhood;
     document.getElementById('detail-status').innerHTML = `
-      <span class="status-badge ${status.statusClass}">${status.badgeText}</span>
+      <span class="status-badge ${esc(status.statusClass)}">${esc(status.badgeText)}</span>
     `;
 
     // Google Maps rating badge in modal
     const googleDetailEl = document.getElementById('detail-google-badge');
     if (googleDetailEl) {
       if (cafe.google_rating) {
+        const fallbackGmaps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cafe.name + ' Halle')}`;
         googleDetailEl.innerHTML = `
-          <a href="${cafe.google_maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cafe.name + ' Halle')}`}"
+          <a href="${safeUrl(cafe.google_maps_url, fallbackGmaps)}"
              target="_blank"
              rel="noopener noreferrer"
              class="google-rating-pill"
              title="Open on Google Maps"
              style="text-decoration:none;">
             <span style="color:#f9e2af;">★</span>
-            <span>${cafe.google_rating.toFixed(1)} on Google Maps</span>
-            <span style="opacity:0.75; font-size:12px;">(${cafe.google_review_count || 0} reviews)</span>
+            <span>${esc(cafe.google_rating.toFixed(1))} on Google Maps</span>
+            <span style="opacity:0.75; font-size:12px;">(${esc(cafe.google_review_count || 0)} reviews)</span>
           </a>
         `;
         googleDetailEl.classList.remove('hidden');
@@ -567,7 +584,7 @@ class HalleCafeApp {
 
     // Weekly schedule list
     const scheduleEl = document.getElementById('detail-schedule-list');
-    scheduleEl.innerHTML = weeklySchedule.map(line => `<li>${line}</li>`).join('');
+    scheduleEl.innerHTML = weeklySchedule.map(line => `<li>${esc(line)}</li>`).join('');
 
     // User review & rating controls
     const visitedCheckbox = document.getElementById('detail-visited-check');

@@ -138,12 +138,19 @@ export class CafeRandomizer {
       </span>
     ` : '';
 
+    const esc = (v) => String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
     this.nameEl.textContent = cafe.name;
     this.metaEl.innerHTML = `
-      <span class="status-badge ${status.statusClass}">${status.badgeText}</span>
+      <span class="status-badge ${esc(status.statusClass)}">${esc(status.badgeText)}</span>
       ${googleBadge}
-      <span class="text-sm opacity-80">${cafe.address || cafe.neighborhood}</span>
-      ${distText ? `<span class="dist-badge">🚶 ${distText}</span>` : ''}
+      <span class="text-sm opacity-80">${esc(cafe.address || cafe.neighborhood)}</span>
+      ${distText ? `<span class="dist-badge">🚶 ${esc(distText)}</span>` : ''}
     `;
 
     if (cafe.notes) {
@@ -153,7 +160,7 @@ export class CafeRandomizer {
 
     this.tagsEl.innerHTML = (cafe.tags || [])
       .slice(0, 4)
-      .map(t => `<span class="tag-pill">#${t.replace('_', ' ')}</span>`)
+      .map(t => `<span class="tag-pill">#${esc(String(t).replace('_', ' '))}</span>`)
       .join(' ');
 
     this.actionsEl.classList.remove('opacity-0', 'pointer-events-none');

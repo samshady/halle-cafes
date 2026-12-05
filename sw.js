@@ -4,7 +4,7 @@
  * Enables offline access and caching of app assets.
  */
 
-const CACHE_NAME = 'halle-cafes-v3';
+const CACHE_NAME = 'halle-cafes-v4';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -41,12 +41,17 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  // Only cache same-origin GET requests to avoid cross-origin cache poisoning
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) {
+    return;
+  }
+
   // Network first, falling back to cache
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        // Clone response to cache if successful
-        if (response.status === 200) {
+        if (response.status === 200 && response.type === 'basic') {
           const respClone = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, respClone);
