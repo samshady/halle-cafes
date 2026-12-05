@@ -33,6 +33,13 @@ headers_content = """/*
   Referrer-Policy: no-referrer
   Permissions-Policy: interest-cohort=(), camera=(), microphone=(), geolocation=(self)
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; worker-src 'self' blob:; connect-src 'self' https://tiles.openfreemap.org https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/assets/*
+  Cache-Control: public, max-age=2592000, stale-while-revalidate=86400
 """
 with open(os.path.join(DIST_DIR, "_headers"), "w", encoding="utf-8") as f:
     f.write(headers_content)
