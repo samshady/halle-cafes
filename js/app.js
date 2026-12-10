@@ -66,8 +66,12 @@ class HalleCafeApp {
   }
 
   init() {
-    // Initialize map
-    this.map.init();
+    // Initialize map (gracefully degrades if WebGL is unavailable)
+    try {
+      this.map.init();
+    } catch (err) {
+      console.warn('Map initialization failed, continuing in list-only mode:', err);
+    }
 
     // Check if user previously visited cafes in store
     this.updateDistances();

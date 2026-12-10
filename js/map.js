@@ -4,6 +4,21 @@
  * Powered by MapLibre GL JS + OpenFreeMap Dark Style (100% Keyless, Zero Cost, WebGL 60fps).
  */
 
+function isWebGLSupported() {
+  if (typeof document === 'undefined') return false;
+  try {
+    const canvas = document.createElement('canvas');
+    if (!canvas || typeof canvas.getContext !== 'function') return false;
+    return Boolean(
+      canvas.getContext('webgl2') ||
+      canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class CafeMap {
   constructor(containerId, onSelectCafe) {
     this.containerId = containerId;
@@ -14,37 +29,86 @@ export class CafeMap {
     this.userCoords = null;
     this.selectedId = null;
     this.isLoaded = false;
+    this.isAvailable = false;
     this.currentCafes = [];
     this.currentStore = null;
   }
 
-  init(center = [11.9680, 51.4855], zoom = 14.2) {
-    if (typeof maplibregl === 'undefined') {
-      console.error('MapLibre GL JS is not loaded');
-      return;
+  renderFallback(reason = 'WebGL is unavailable in this browser.') {
+    this.map = null;
+    this.isLoaded = false;
+    this.isAvailable = false;
+
+    if (typeof document === 'undefined') return;
+    const container = document.getElementById(this.containerId);
+    if (!container) return;
+
+    const mapView = typeof container.closest === 'function'
+      ? container.closest('#map-view-container')
+      : null;
+    if (mapView && mapView.classList) {
+      mapView.classList.add('map-unavailable');
     }
 
-    // Initialize MapLibre GL with OpenFreeMap Fiord style (rich dark slate with clear roads & water)
-    this.map = new maplibregl.Map({
-      container: this.containerId,
-      style: 'https://tiles.openfreemap.org/styles/fiord',
-      center: center, // [lng, lat] in MapLibre
-      zoom: zoom,
-      pitch: 0, // Clean 2D top-down cartographic view
-      bearing: 0,
-      antialias: true,
-      attributionControl: true
-    });
+    container.innerHTML = `
+      <div class="map-fallback-notice" role="status">
+        <div class="map-fallback-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+            <line x1="8" y1="2" x2="8" y2="18"></line>
+            <line x1="16" y1="6" x2="16" y2="22"></line>
+          </svg>
+        </div>
+        <h3 class="map-fallback-title">Interactive map unavailable</h3>
+        <p class="map-fallback-text">
+          ${reason} Browse all cafes, filter by status, and open walking directions from the directory list.
+        </p>
+      </div>
+    `;
+  }
 
-    // Navigation Controls (Zoom +/- and Compass Pitch Reset)
-    this.map.addControl(
-      new maplibregl.NavigationControl({
-        showCompass: true,
-        showZoom: true,
-        visualizePitch: true
-      }),
-      'bottom-right'
-    );
+  init(center = [11.9680, 51.4855], zoom = 14.2) {
+    if (typeof maplibregl === 'undefined') {
+      console.warn('MapLibre GL JS is not loaded; falling back to list-only mode.');
+      this.renderFallback('Map library could not be loaded.');
+      return false;
+    }
+
+    if (!isWebGLSupported()) {
+      console.warn('WebGL is not available; falling back to list-only mode.');
+      this.renderFallback('WebGL is disabled or unsupported in this browser.');
+      return false;
+    }
+
+    try {
+      // Initialize MapLibre GL with OpenFreeMap Fiord style (rich dark slate with clear roads & water)
+      this.map = new maplibregl.Map({
+        container: this.containerId,
+        style: 'https://tiles.openfreemap.org/styles/fiord',
+        center: center, // [lng, lat] in MapLibre
+        zoom: zoom,
+        pitch: 0, // Clean 2D top-down cartographic view
+        bearing: 0,
+        antialias: true,
+        attributionControl: true
+      });
+
+      // Navigation Controls (Zoom +/- and Compass Pitch Reset)
+      this.map.addControl(
+        new maplibregl.NavigationControl({
+          showCompass: true,
+          showZoom: true,
+          visualizePitch: true
+        }),
+        'bottom-right'
+      );
+
+      this.isAvailable = true;
+    } catch (err) {
+      console.warn('MapLibre GL failed to initialize; falling back to list-only mode:', err);
+      this.renderFallback('WebGL could not be initialized in this browser.');
+      return false;
+    }
 
     const setupBuildingsLayer = () => {
       try {
@@ -84,6 +148,8 @@ export class CafeMap {
     this.map.on('style.load', () => {
       setupBuildingsLayer();
     });
+
+    return true;
   }
 
   setMapStyle(styleName) {
@@ -95,16 +161,17 @@ export class CafeMap {
   }
 
   createPinElement(cafe, isVisited, isSelected) {
-    const el = document.createElement('div');
+    const el = document.createElement('button');
+    el.type = 'button';
     el.className = `cafe-marker-wrap maplibregl-marker ${isSelected ? 'is-selected' : ''} ${isVisited ? 'is-visited' : ''}`;
     el.setAttribute('data-id', cafe.id);
     el.setAttribute('aria-label', `${cafe.name} (${cafe.neighborhood})`);
     el.style.cursor = 'pointer';
 
     el.innerHTML = `
-      <div class="marker-pulse-halo ${isSelected ? 'active' : ''}"></div>
-      <div class="custom-marker-badge">
-        <svg class="marker-coffee-svg" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <span class="marker-pulse-halo ${isSelected ? 'active' : ''}" aria-hidden="true"></span>
+      <span class="custom-marker-badge" aria-hidden="true">
+        <svg class="marker-coffee-svg" viewBox="0 0 24 24" width="13" height="13" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M18 8h1a4 4 0 0 1 0 8h-1"></path>
           <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path>
           <line x1="6" y1="1" x2="6" y2="4"></line>
@@ -112,11 +179,11 @@ export class CafeMap {
           <line x1="14" y1="1" x2="14" y2="4"></line>
         </svg>
         <span class="marker-visited-badge" aria-hidden="true" title="Visited">
-          <svg viewBox="0 0 12 12" width="7" height="7" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <svg viewBox="0 0 12 12" width="7" height="7" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="2 6 4.5 8.5 10 3"></polyline>
           </svg>
         </span>
-      </div>
+      </span>
     `;
 
     return el;
@@ -242,10 +309,20 @@ export class CafeMap {
     });
   }
 
-  invalidateSize() {
+  flyTo(options) {
+    if (this.map) {
+      this.map.flyTo(options);
+    }
+  }
+
+  resize() {
     if (this.map) {
       this.map.resize();
     }
+  }
+
+  invalidateSize() {
+    this.resize();
   }
 }
 

@@ -4,7 +4,7 @@
  * Enables offline access and caching of app assets.
  */
 
-const CACHE_NAME = 'halle-cafes-v4';
+const CACHE_NAME = 'halle-cafes-v5';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',

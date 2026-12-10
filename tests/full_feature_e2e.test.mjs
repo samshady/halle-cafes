@@ -1,77 +1,119 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+async function waitForPageTarget(cdpPort, attempts = 40) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
+      if (listRes.ok) {
+        const targets = await listRes.json();
+        const page = targets.find(tg => tg.type === 'page');
+        if (page) return page;
+      }
+    } catch {
+      // Chrome CDP not listening yet
+    }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  return null;
+}
+
+async function stopProcess(proc) {
+  if (!proc || proc.exitCode !== null || proc.killed) return;
+  proc.kill('SIGTERM');
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch {}
+      resolve();
+    }, 1500);
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 test('Full feature browser automation suite across all user interactions', async (t) => {
   const port = 8133;
   const cdpPort = 9345;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'halle-cafes-e2e-'));
 
   // 1. Start HTTP server
   const server = spawn('python3', ['-m', 'http.server', String(port)], {
-    cwd: '/home/sam/Development/personal/halle-cafes'
+    cwd: '/home/sam/Development/personal/halle-cafes',
+    stdio: 'ignore'
   });
-  await new Promise(r => setTimeout(r, 600));
+  await new Promise(r => setTimeout(r, 500));
 
-  // 2. Start Headless Chrome
+  // 2. Start Headless Chrome with SwiftShader WebGL enabled
   const chrome = spawn('google-chrome', [
     '--headless=new',
     '--no-sandbox',
     '--disable-setuid-sandbox',
-    '--disable-gpu',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    `--user-data-dir=${userDataDir}`,
     `--remote-debugging-port=${cdpPort}`,
     '--window-size=1280,800',
     `http://localhost:${port}/`
-  ]);
-  await new Promise(r => setTimeout(r, 1500));
+  ], { stdio: 'ignore' });
 
-  const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
-  const targets = await listRes.json();
-  const page = targets.find(t => t.type === 'page');
-  assert.ok(page, 'Chrome page target found');
+  let ws = null;
+  try {
+    const page = await waitForPageTarget(cdpPort);
+    assert.ok(page, 'Chrome page target found');
 
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise(r => ws.onopen = r);
-
-  let idCounter = 1;
-  function cdp(method, params = {}) {
-    return new Promise((resolve, reject) => {
-      const curId = idCounter++;
-      const handler = (evt) => {
-        const d = JSON.parse(evt.data);
-        if (d.id === curId) {
-          ws.removeEventListener('message', handler);
-          if (d.error) reject(d.error);
-          else resolve(d.result);
-        }
-      };
-      ws.addEventListener('message', handler);
-      ws.send(JSON.stringify({ id: curId, method, params }));
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
     });
-  }
 
-  async function evaluate(expression) {
-    const res = await cdp('Runtime.evaluate', {
-      expression,
-      returnByValue: true,
-      awaitPromise: true
-    });
-    if (res.exceptionDetails) {
-      throw new Error(`CDP Eval Exception: ${JSON.stringify(res.exceptionDetails)}`);
+    let idCounter = 1;
+    function cdp(method, params = {}) {
+      return new Promise((resolve, reject) => {
+        const curId = idCounter++;
+        const handler = (evt) => {
+          const d = JSON.parse(evt.data);
+          if (d.id === curId) {
+            ws.removeEventListener('message', handler);
+            if (d.error) reject(d.error);
+            else resolve(d.result);
+          }
+        };
+        ws.addEventListener('message', handler);
+        ws.send(JSON.stringify({ id: curId, method, params }));
+      });
     }
-    return res.result?.value;
-  }
 
-  await cdp('Runtime.enable');
-  await cdp('Page.enable');
+    async function evaluate(expression) {
+      const res = await cdp('Runtime.evaluate', {
+        expression,
+        returnByValue: true,
+        awaitPromise: true
+      });
+      if (res.exceptionDetails) {
+        throw new Error(`CDP Eval Exception: ${JSON.stringify(res.exceptionDetails)}`);
+      }
+      return res.result?.value;
+    }
 
-  // Wait for app ready
-  let ready = false;
-  for (let i = 0; i < 30; i++) {
-    ready = await evaluate('Boolean(window.app && window.app.map && window.app.map.markers.size > 0)');
-    if (ready) break;
-    await new Promise(r => setTimeout(r, 150));
-  }
-  assert.ok(ready, 'Application bootstrap completed with markers rendered');
+    await cdp('Runtime.enable');
+    await cdp('Page.enable');
+
+    // Wait for app ready
+    let ready = false;
+    for (let i = 0; i < 40; i++) {
+      ready = await evaluate('Boolean(window.app && window.app.map && window.app.map.markers.size > 0)');
+      if (ready) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+    assert.ok(ready, 'Application bootstrap completed with markers rendered');
 
   await t.test('1. Initial state has 94 cafes, preseeded 7 Gramm and She Coffee', async () => {
     const state = await evaluate(`
@@ -241,8 +283,13 @@ test('Full feature browser automation suite across all user interactions', async
     `);
     assert.equal(randomizerRes.modalOpen, true);
 
-    // Wait for spin reel to complete (takes ~2.5s)
-    await new Promise(r => setTimeout(r, 3200));
+    // Wait for spin reel to complete (takes ~2.5-3.5s depending on CPU load)
+    let spinDone = false;
+    for (let i = 0; i < 40; i++) {
+      spinDone = await evaluate(`document.getElementById('randomizer-reel').classList.contains('hidden')`);
+      if (spinDone) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
 
     const winnerRes = await evaluate(`
       (() => {
@@ -417,8 +464,11 @@ test('Full feature browser automation suite across all user interactions', async
     assert.ok(panAccuracy.afterPan2.diffY < 1.0, `Post-pan 2 Y drift must be subpixel (<1px), got ${panAccuracy.afterPan2.diffY}`);
   });
 
-  // Cleanup
-  ws.close();
-  chrome.kill();
-  server.kill();
+  } finally {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      ws.close();
+    }
+    await Promise.all([stopProcess(chrome), stopProcess(server)]);
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
 });

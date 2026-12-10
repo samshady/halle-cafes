@@ -2,37 +2,77 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+async function waitForPageTarget(cdpPort, attempts = 40) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
+      if (listRes.ok) {
+        const targets = await listRes.json();
+        const page = targets.find(tg => tg.type === 'page');
+        if (page) return page;
+      }
+    } catch {
+      // Chrome CDP not listening yet
+    }
+    await new Promise(r => setTimeout(r, 150));
+  }
+  return null;
+}
+
+async function stopProcess(proc) {
+  if (!proc || proc.exitCode !== null || proc.killed) return;
+  proc.kill('SIGTERM');
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch {}
+      resolve();
+    }, 1500);
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
 
 test('Rating stars do not overflow on cards or in detail modal on narrow mobile screens (360px)', async (t) => {
   const port = 8188;
   const cdpPort = 9488;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'halle-cafes-stars-'));
 
   // 1. Start HTTP server
   const server = spawn('python3', ['-m', 'http.server', String(port)], {
     cwd: '/home/sam/Development/personal/halle-cafes',
     stdio: 'ignore'
   });
-  await new Promise(r => setTimeout(r, 600));
+  await new Promise(r => setTimeout(r, 500));
 
-  // 2. Start Headless Chrome
+  // 2. Start Headless Chrome with SwiftShader WebGL enabled
   const chrome = spawn('google-chrome', [
     '--headless=new',
     '--no-sandbox',
-    '--disable-gpu',
+    '--disable-setuid-sandbox',
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    `--user-data-dir=${userDataDir}`,
     `--remote-debugging-port=${cdpPort}`,
     '--window-size=360,740',
     `http://localhost:${port}/`
   ], { stdio: 'ignore' });
-  await new Promise(r => setTimeout(r, 1200));
 
+  let ws = null;
   try {
-    const listRes = await fetch(`http://127.0.0.1:${cdpPort}/json/list`);
-    const targets = await listRes.json();
-    const page = targets.find(tg => tg.type === 'page');
+    const page = await waitForPageTarget(cdpPort);
     assert.ok(page, 'Chrome page target found');
 
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise(r => ws.onopen = r);
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.onopen = resolve;
+      ws.onerror = reject;
+    });
 
     let idCounter = 1;
     function cdp(method, params = {}) {
@@ -74,7 +114,15 @@ test('Rating stars do not overflow on cards or in detail modal on narrow mobile 
       deviceScaleFactor: 2,
       mobile: true
     });
-    await new Promise(r => setTimeout(r, 500));
+
+    // Wait for app bootstrap and cafe cards to render
+    let appReady = false;
+    for (let i = 0; i < 40; i++) {
+      appReady = await evaluate(`Boolean(window.app && document.querySelector('.cafe-card .user-star-rating'))`);
+      if (appReady) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+    assert.ok(appReady, 'Application rendered cafe cards with star ratings');
 
     // 1. Verify Card Stars & Actions Containment
     await t.test('Card rating stars do not overflow the cafe card boundary', async () => {
@@ -161,9 +209,11 @@ test('Rating stars do not overflow on cards or in detail modal on narrow mobile 
       fs.writeFileSync('/tmp/verified_modal_stars_360.png', Buffer.from(shot.data, 'base64'));
     });
 
-    ws.close();
   } finally {
-    chrome.kill();
-    server.kill();
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      ws.close();
+    }
+    await Promise.all([stopProcess(chrome), stopProcess(server)]);
+    fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });

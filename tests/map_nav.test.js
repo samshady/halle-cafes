@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateDistance, formatWalkDistance } from '../js/map.js';
+import { CafeMap, calculateDistance, formatWalkDistance } from '../js/map.js';
+
+test('CafeMap degrades gracefully when WebGL or MapLibre is unavailable', () => {
+  const cafeMap = new CafeMap('map-container', () => {});
+  const initialized = cafeMap.init();
+
+  assert.equal(initialized, false);
+  assert.equal(cafeMap.map, null);
+  assert.equal(cafeMap.isAvailable, false);
+  assert.ok(cafeMap.markers instanceof Map);
+
+  // All public map methods must remain safe no-ops without throwing
+  assert.doesNotThrow(() => cafeMap.renderMarkers([{ id: '7-gramm', lat: 51.48, lon: 11.97 }], { get: () => ({ visited: false }) }));
+  assert.doesNotThrow(() => cafeMap.selectCafe('7-gramm'));
+  assert.doesNotThrow(() => cafeMap.setUserLocation({ latitude: 51.48, longitude: 11.97 }));
+  assert.doesNotThrow(() => cafeMap.setMapStyle('liberty'));
+  assert.doesNotThrow(() => cafeMap.flyTo({ center: [11.97, 51.48], zoom: 15 }));
+  assert.doesNotThrow(() => cafeMap.resize());
+  assert.doesNotThrow(() => cafeMap.invalidateSize());
+});
 
 test('calculateDistance computes accurate meters between Halle landmarks', () => {
   // Marktplatz Halle: 51.4827, 11.9700
