@@ -134,7 +134,7 @@ export class CafeRandomizer {
       <span class="google-rating-pill" title="Google Maps Rating">
         <span style="color:#f9e2af;">★</span>
         <span>${cafe.google_rating.toFixed(1)}</span>
-        <span style="opacity:0.75; font-size:11px;">(${cafe.google_review_count || 0})</span>
+        <span style="opacity:0.75; font-size:12px;">(${cafe.google_review_count || 0})</span>
       </span>
     ` : '';
 

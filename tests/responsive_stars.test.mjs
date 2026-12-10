@@ -214,6 +214,6 @@ test('Rating stars do not overflow on cards or in detail modal on narrow mobile 
       ws.close();
     }
     await Promise.all([stopProcess(chrome), stopProcess(server)]);
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
