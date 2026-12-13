@@ -28,13 +28,13 @@ No npm install required! Run a local web server:
 
 ```bash
 # Using Python:
-python3 -m http.server 8080
+python3 -m http.server 7012
 
 # Or using Node:
-npx serve -l 8080 .
+npx serve -l 7012 .
 ```
 
-Open [http://localhost:8080](http://localhost:8080) in your browser (or on your phone over the local network / Tailscale).
+Open [http://localhost:7012](http://localhost:7012) in your browser (or on your phone over the local network / Tailscale).
 
 ---
 
