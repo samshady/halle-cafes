@@ -16,14 +16,48 @@ test('parseOpeningHours handles standard weekday syntax', () => {
 });
 
 test('getCafeOpenStatus returns structured status object', () => {
-  const status = getCafeOpenStatus('Mo-Su 00:00-24:00');
-  assert.ok(status);
-  assert.equal(status.isOpen, true);
-  assert.equal(status.statusClass, 'open');
+  const middayMon = new Date('2026-12-14T11:00:00Z'); // Mon 12:00 CET
+  const lateSun = new Date('2026-12-13T22:49:00Z');   // Sun 23:49 CET (previously triggered 'soon')
+  const afterMidnightMon = new Date('2026-12-13T23:15:00Z'); // Mon 00:15 CET
 
-  const emptyStatus = getCafeOpenStatus('');
+  for (const now of [middayMon, lateSun, afterMidnightMon]) {
+    const status = getCafeOpenStatus('Mo-Su 00:00-24:00', now);
+    assert.ok(status);
+    assert.equal(status.isOpen, true);
+    assert.equal(status.isClosingSoon, false);
+    assert.equal(status.statusClass, 'open');
+  }
+
+  const alwaysOpen = getCafeOpenStatus('24/7', lateSun);
+  assert.equal(alwaysOpen.isOpen, true);
+  assert.equal(alwaysOpen.statusClass, 'open');
+  assert.equal(alwaysOpen.badgeText, 'Open 24h');
+
+  const emptyStatus = getCafeOpenStatus('', middayMon);
   assert.equal(emptyStatus.isOpen, false);
   assert.equal(emptyStatus.statusClass, 'unknown');
+});
+
+test('getCafeOpenStatus distinguishes open, closing soon, and closed deterministically', () => {
+  const schedule = 'Mo-Fr 08:00-18:00';
+
+  const openStatus = getCafeOpenStatus(schedule, new Date('2026-12-14T11:00:00Z')); // Mon 12:00 CET
+  assert.equal(openStatus.isOpen, true);
+  assert.equal(openStatus.isClosingSoon, false);
+  assert.equal(openStatus.statusClass, 'open');
+
+  const soonStatus = getCafeOpenStatus(schedule, new Date('2026-12-14T16:30:00Z')); // Mon 17:30 CET
+  assert.equal(soonStatus.isOpen, true);
+  assert.equal(soonStatus.isClosingSoon, true);
+  assert.equal(soonStatus.statusClass, 'soon');
+
+  const closedEvening = getCafeOpenStatus(schedule, new Date('2026-12-14T18:00:00Z')); // Mon 19:00 CET
+  assert.equal(closedEvening.isOpen, false);
+  assert.equal(closedEvening.statusClass, 'closed');
+
+  const closedSunday = getCafeOpenStatus(schedule, new Date('2026-12-13T11:00:00Z')); // Sun 12:00 CET
+  assert.equal(closedSunday.isOpen, false);
+  assert.equal(closedSunday.statusClass, 'closed');
 });
 
 test('formatWeeklySchedule produces 7 days', () => {

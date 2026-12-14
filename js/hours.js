@@ -4,7 +4,7 @@
  * Evaluates OSM format: "Mo-Fr 08:00-18:00; Sa 09:00-14:00"
  */
 
-const DAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+const DAYS_ORDER = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const DAY_NAMES_DE = {
   Mo: 'Montag',
   Tu: 'Dienstag',
@@ -18,8 +18,7 @@ const DAY_NAMES_DE = {
 /**
  * Get current time and day in Europe/Berlin
  */
-export function getBerlinNow() {
-  const now = new Date();
+export function getBerlinNow(now = new Date()) {
   const formatter = new Intl.DateTimeFormat('en-US', {
     timeZone: 'Europe/Berlin',
     weekday: 'short',
@@ -30,7 +29,8 @@ export function getBerlinNow() {
   });
   const parts = formatter.formatToParts(now);
   const weekdayShort = parts.find(p => p.type === 'weekday').value; // e.g. Mon, Tue
-  const hour = parseInt(parts.find(p => p.type === 'hour').value, 10);
+  const rawHour = parseInt(parts.find(p => p.type === 'hour').value, 10);
+  const hour = rawHour === 24 ? 0 : rawHour;
   const minute = parseInt(parts.find(p => p.type === 'minute').value, 10);
 
   const dayMap = { Mon: 'Mo', Tue: 'Tu', Wed: 'We', Thu: 'Th', Fri: 'Fr', Sat: 'Sa', Sun: 'Su' };
@@ -92,6 +92,13 @@ export function parseOpeningHours(rawString) {
   if (!rawString || typeof rawString !== 'string') return null;
 
   const schedule = { Mo: [], Tu: [], We: [], Th: [], Fr: [], Sa: [], Su: [] };
+  if (rawString.trim() === '24/7') {
+    for (const d of DAYS_ORDER) {
+      schedule[d].push({ start: 0, end: 24 * 60, rawStr: '00:00-24:00' });
+    }
+    return schedule;
+  }
+
   const rules = rawString.split(';').map(s => s.trim()).filter(Boolean);
 
   for (const rule of rules) {
@@ -122,7 +129,7 @@ export function parseOpeningHours(rawString) {
  * Checks the status of a cafe given its opening_hours string.
  * Returns: { isOpen: boolean, isClosingSoon: boolean, statusClass: 'open'|'soon'|'closed'|'unknown', badgeText: string, closingTimeStr?: string }
  */
-export function getCafeOpenStatus(rawHours) {
+export function getCafeOpenStatus(rawHours, now = new Date()) {
   if (!rawHours) {
     return {
       isOpen: false,
@@ -144,17 +151,29 @@ export function getCafeOpenStatus(rawHours) {
     };
   }
 
-  const { dayCode, totalMinutes } = getBerlinNow();
+  const { dayCode, totalMinutes } = getBerlinNow(now);
   const todayIntervals = schedule[dayCode] || [];
+  const nextDayCode = DAYS_ORDER[(DAYS_ORDER.indexOf(dayCode) + 1) % 7];
+  const nextDayStartsAtMidnight = (schedule[nextDayCode] || []).some(nextIv => nextIv.start === 0);
 
   for (const iv of todayIntervals) {
     if (totalMinutes >= iv.start && totalMinutes < iv.end) {
+      if (iv.start === 0 && iv.end === 24 * 60 && nextDayStartsAtMidnight) {
+        return {
+          isOpen: true,
+          isClosingSoon: false,
+          statusClass: 'open',
+          badgeText: 'Open 24h',
+          label: 'Open 24 hours'
+        };
+      }
+
       const minsLeft = iv.end - totalMinutes;
       const endH = String(Math.floor((iv.end % (24 * 60)) / 60)).padStart(2, '0');
       const endM = String(iv.end % 60).padStart(2, '0');
       const closingTimeStr = `${endH}:${endM}`;
 
-      if (minsLeft <= 45) {
+      if (minsLeft <= 45 && !(iv.end === 24 * 60 && nextDayStartsAtMidnight)) {
         return {
           isOpen: true,
           isClosingSoon: true,
