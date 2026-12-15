@@ -44,7 +44,7 @@ test('Rating stars do not overflow on cards or in detail modal on narrow mobile 
 
   // 1. Start HTTP server
   const server = spawn('python3', ['-m', 'http.server', String(port)], {
-    cwd: '/home/sam/Development/personal/halle-cafes',
+    cwd: process.cwd(),
     stdio: 'ignore'
   });
   await new Promise(r => setTimeout(r, 500));

@@ -2,7 +2,7 @@
 """
 build_dataset.py
 Generates the canonical dataset of cafes in Halle (Saale) by unifying:
-1. The user's curated desktop list (/home/sam/Desktop/cafes in halle.txt)
+1. An optional curated local text list (configurable via `HALLE_CAFES_INPUT`)
 2. OpenStreetMap Overpass query elements (osm_halle_raw.json)
 3. Verified local coordinates, addresses, and tags
 Outputs both js/data.js (for the web app) and data/cafes.json.
@@ -409,7 +409,7 @@ def main():
         osm_raw = json.load(f)
 
     # Read user desktop list to know who was visited or listed
-    desktop_file = '/home/sam/Desktop/cafes in halle.txt'
+    desktop_file = os.environ.get('HALLE_CAFES_INPUT', 'data/cafes_input.txt')
     user_visited_names = set()
     user_listed_names = []
     if os.path.exists(desktop_file):
